@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KolonHesap · Kolon Tasarımı</title>
+<meta name="description" content="Çokgen kesitli betonarme kolonların boyuna donatı hesabı (eksenel kuvvet + iki eksenli eğilme). Hesap tarayıcıda yapılır.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">◆ KolonHesap</div>
+  <input id="name" class="title" placeholder="Kolon adı" spellcheck="false">
+  <span id="status" class="chip">Yükleniyor…</span>
+  <span id="store-chip" class="chip bad" hidden>Yerel kayıt yapılamıyor</span>
+  <div class="spacer"></div>
+  <button id="btn-new" class="ghost" title="Boş proje">Yeni</button>
+  <button id="btn-open" class="ghost" title=".kolon dosyası aç">Aç</button>
+  <button id="btn-save" class="ghost" title=".kolon dosyası olarak indir">Kaydet</button>
+  <button id="btn-report" class="ghost" title="HTML hesap raporu">Rapor</button>
+  <button id="btn-undo" class="ghost icon" title="Geri al (Ctrl+Z)">↶</button>
+  <button id="btn-redo" class="ghost icon" title="Yinele (Ctrl+Shift+Z)">↷</button>
+  <button id="btn-help" class="ghost icon" title="Yardım">?</button>
+  <button id="btn-theme" class="ghost icon" title="Açık / koyu tema">◐</button>
+  <input id="file" type="file" accept=".kolon,.json,application/json" hidden>
+</header>
+
+<main>
+  <section id="stage">
+    <div class="stage-body">
+      <nav id="tools" class="tools" aria-label="Çizim araçları"></nav>
+      <div class="canvas-wrap">
+        <svg id="svg" xmlns="http://www.w3.org/2000/svg" tabindex="0"></svg>
+        <input id="dyn" class="dyn" autocomplete="off" spellcheck="false" hidden
+               title="x, y  ·  @dx, dy (son noktaya göre)  ·  daire: yarıçap  ·  k: kapat&#10;Enter: uygula (boşken çokgeni kapatır) · Esc: vazgeç">
+        <div id="empty-hint" class="hint-box" hidden>
+          <b>Boş proje</b><br>Soldaki araçlarla kesiti çizin (<b>R</b> dikdörtgen, <b>C</b> daire, <b>P</b> çokgen)
+          ya da sağdaki <b>Kesit</b> kartından şablon seçin.
+        </div>
+      </div>
+    </div>
+    <div id="stage-msg" class="stage-msg"></div>
+    <div class="stage-bar">
+      <span id="coord">x —, y —</span>
+      <button class="pill on" id="pill-grid" title="Izgaraya yapış">Izgara</button>
+      <select id="grid-size" title="Izgara aralığı"></select>
+      <button class="pill on" id="pill-vertex" title="Köşe ve donatılara yapış">Köşe</button>
+      <button class="pill on" id="pill-result" title="Basınç alanı ve tarafsız ekseni göster">Sonuç</button>
+      <button class="pill" id="pill-num" title="Çubuk numaraları">#</button>
+      <button class="pill on" id="pill-dyn" title="İmleç yanındaki koordinat kutusunu göster. Kapalıyken de çizim araçlarında sayı yazmaya başlayınca kutu açılır (x y ya da @dx dy)">Dinamik</button>
+      <button id="btn-fit" class="ghost small" title="Sığdır (F)">Sığdır</button>
+    </div>
+    <div id="loading" class="loading"><div class="spinner"></div><div id="loading-text">Hesap motoru yükleniyor…</div>
+      <div class="faint">İlk açılışta yaklaşık 15 MB indirilir; sonraki açılışlar önbellekten gelir.</div></div>
+  </section>
+
+  <aside id="side">
+    <div class="card" id="card-result">
+      <div class="card-h">Sonuç</div>
+      <div id="res-case" class="faint pre"></div>
+      <div class="big-row"><span id="res-big" class="big">—</span><span class="unit">mm² gerekli Ast</span></div>
+      <div id="res-calc" class="faint"></div>
+      <div class="sel-row"><span id="res-sel" class="chip"></span><span id="res-prov" class="faint"></span></div>
+      <div class="rho"><div id="rho-bar"></div></div>
+      <div id="res-rho" class="faint"></div>
+      <div id="res-common" class="msg" hidden></div>
+      <div id="res-msgs"></div>
+      <table id="res-detail" class="kv"></table>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Tasarım kuvvetleri <button id="load-add" class="pill">+ Ekle</button></div>
+      <div class="faint">Nd &gt; 0 basınç · Mxd &gt; 0 alt, Myd &gt; 0 sağ lifleri bastırır (kN, kNm)</div>
+      <table id="loads" class="grid">
+        <thead><tr><th>#</th><th>Nd</th><th>Mxd</th><th>Myd</th><th>Ast mm²</th><th></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <div class="faint">Satıra tıklayınca o yük çizilir. Excel'den üç sütun yapıştırılabilir; düz boşlukla yazılmış, binlik gruba benzeyen satırda ("1 000", "500 150 200") ayrı hücreler olarak yapıştırılıp yapıştırılmayacağı sorulur.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Kesit <button id="btn-coords" class="pill">Koordinatlar</button></div>
+      <div class="form">
+        <label for="tpl">Şablon</label><select id="tpl"></select>
+      </div>
+      <div id="tpl-fields" class="form"></div>
+      <label class="tog"><input type="checkbox" id="tpl-bars" checked> Çevreye donatı da yerleştir</label>
+      <div id="tpl-err" class="msg bad" hidden></div>
+      <button id="tpl-apply" class="primary">Şablonu uygula</button>
+      <table id="sec-info" class="kv"></table>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Donatı <span id="bar-count" class="pill static">0 çubuk</span></div>
+      <div class="form">
+        <label for="cover">Paspayı</label><span class="num"><input id="cover" inputmode="decimal"><i>mm</i></span>
+        <label for="spacing" title="Hedef aralık. Dikdörtgen ve kutu şablonu kenarı aralık en az bu değer olacak biçimde böler (doküman kuralı); otomatik yerleşim, çokgen şablonlar ve donatı dizisi en yakın tam sayıda aralığa yuvarlar; daire ve halkada çubuk sayısı çevre/aralıktır. Var olan çubuklar bu değerle yeniden yerleştirilmez; ölçülen aralık ve paspayı kutuların altında yazar.">Aralık (hedef)</label><span class="num"><input id="spacing" inputmode="decimal"><i>mm</i></span>
+      </div>
+      <div id="bar-geom" class="faint" aria-live="polite"></div>
+      <label class="tog" title="Otomatik yerleşimde ve kutu/halka şablonunda boşluğun çevresine de donatı konur"><input type="checkbox" id="hole-bars"> Boşluk çevresine de yerleştir</label>
+      <div id="bar-err" class="msg bad" hidden></div>
+      <div class="row2"><button id="btn-auto" class="primary">Çevreye otomatik yerleştir</button>
+        <button id="btn-clear-bars" class="ghost">Temizle</button></div>
+      <div class="faint">Paspayı donatı merkezine kadar ölçülür. Tek tek düzenlemek için Koordinatlar.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Malzeme <button id="mat-adv" class="pill">Gelişmiş</button></div>
+      <div class="form">
+        <label for="con">Beton</label><select id="con"></select>
+        <label for="fck">fck</label><span class="num"><input id="fck" inputmode="decimal"><i>MPa</i></span>
+        <label for="st">Çelik</label><select id="st"></select>
+        <label for="fyk">fyk</label><span class="num"><input id="fyk" inputmode="decimal"><i>MPa</i></span>
+      </div>
+      <div id="mat-adv-box" class="form" hidden>
+        <label for="eps">εcu</label><span class="num"><input id="eps" inputmode="decimal"><i></i></span>
+        <label><input type="checkbox" id="fcd-on"> fcd elle</label><span class="num"><input id="fcd" inputmode="decimal" aria-label="fcd elle, MPa"><i>MPa</i></span>
+        <label><input type="checkbox" id="fyd-on"> fyd elle</label><span class="num"><input id="fyd" inputmode="decimal" aria-label="fyd elle, MPa"><i>MPa</i></span>
+      </div>
+      <div id="mat-info" class="faint" aria-live="polite"></div>
+      <div class="faint">Sınıf (aynı dayanımlı sınıf ve Özel dahil) ya da fck/fyk değişince elle girilen fcd/fyd otomatik değere döner.</div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Hesap ayarları</div>
+      <label class="tog"><input type="checkbox" id="code"> Yönetmelik kontrolleri (TS500, DY-2007)</label>
+      <label class="tog"><input type="checkbox" id="ecc"> En küçük dışmerkezlik (15 + 0.03h)</label>
+      <label class="tog"><input type="checkbox" id="deduct"> Basınçtaki donatı yerini betondan düş</label>
+      <div class="form">
+        <label for="rmin">ρ min</label><span class="num"><input id="rmin" inputmode="decimal"><i>%</i></span>
+        <label for="rmax">ρ max</label><span class="num"><input id="rmax" inputmode="decimal"><i>%</i></span>
+        <label for="dmin">En küçük çap</label><select id="dmin"></select>
+        <label for="dmax">En büyük çap</label><select id="dmax"></select>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">Notlar</div>
+      <textarea id="notes" rows="3" placeholder="Projeye not (rapora yazılır)"></textarea>
+    </div>
+
+    <p class="foot">Öğretim amaçlıdır; sonuçları bir inşaat mühendisi kontrol etmelidir.
+      Hesap tamamen bu tarayıcıda yapılır, veri hiçbir yere gönderilmez.<br>
+      <span id="model-name"></span></p>
+  </aside>
+</main>
+
+<dialog id="dlg-coords">
+  <form id="coords-form" method="dialog" class="dlg">
+    <h3>Koordinatlar <span class="faint">(mm; her satırda "x y", Excel'den yapıştırılabilir)</span></h3>
+    <div class="cols">
+      <div><label for="c-outer">Dış çevre</label><textarea id="c-outer" rows="14" spellcheck="false"></textarea></div>
+      <div><label for="c-holes">Boşluklar <span class="faint">(boş satırla ayırın)</span></label><textarea id="c-holes" rows="14" spellcheck="false"></textarea></div>
+      <div><label for="c-bars">Donatı merkezleri</label><textarea id="c-bars" rows="14" spellcheck="false"></textarea></div>
+    </div>
+    <label for="c-pairs">Ara çubuk komutları <span class="faint">("t i j": i ve j nolu çubuklar arasına Donatı kartındaki aralıkla çubuk ekler; satır ya da ; ile ayırın)</span></label>
+    <textarea id="c-pairs" rows="2" spellcheck="false" placeholder="ör. t 1 2; t 3 4 (her satıra bir komut da yazılabilir)"></textarea>
+    <div id="c-err" class="msg bad" hidden></div>
+    <div class="row2 end"><button id="c-cancel" type="button" class="ghost">Vazgeç</button><button id="c-ok" type="submit" class="primary">Uygula</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-help">
+  <form method="dialog" class="dlg">
+    <h3>Kullanım</h3>
+    <ol>
+      <li>Kesiti soldaki araçlarla çizin, sağdaki <b>Kesit</b> kartında şablondan oluşturun ya da
+        <b>Koordinatlar</b> ile köşe noktalarını yazın/yapıştırın.</li>
+      <li>Donatıyı <b>Donatı</b> / <b>Donatı dizisi</b> araçlarıyla koyun ya da <b>Donatı</b> kartında
+        paspayı ve aralıkla <b>Çevreye otomatik yerleştir</b>.</li>
+      <li><b>Tasarım kuvvetleri</b> kartında <b>+ Ekle</b> ile Nd, Mxd, Myd girin (Excel'den yapıştırılabilir).</li>
+      <li><b>Malzeme</b> ve <b>Hesap ayarları</b>nı seçin; hesap her değişiklikte kendiliğinden yenilenir.</li>
+      <li><b>Sonuç</b> kartında gerekli Ast, seçilen donatı ve uyarılar; çizimde basınç alanı, iTE (kesik)
+        ve TE (noktalı) doğruları, akan çubuklar turuncu; bunlar gerekli Ast ile kurulan teorik durumdur.</li>
+      <li><b>Kaydet</b> projeyi <code>.kolon</code> dosyası olarak indirir;
+        <b>Aç</b> dosyayı yükler; <b>Rapor</b> bütün girdileri içeren HTML hesap raporunu açar.</li>
+    </ol>
+    <table class="kv help-keys">
+      <tr><td><b>V</b> Seç / taşı</td><td>Köşe, donatı ya da boşluğu sürükle · kenara çift tıkla: köşe ekle ·
+        Del / ⌫: seçileni sil · seçiliyken koordinat yaz: taşı · boş alanı sürükle: kaydır</td></tr>
+      <tr><td><b>P</b> Çokgen</td><td>Köşelere tıkla · ilk noktaya tıkla, çift tıkla, sağ tıkla ya da Enter: kapat ·
+        ⌫: son noktayı kaldır · yeni dış çevre boşlukları siler</td></tr>
+      <tr><td><b>R</b> Dikdörtgen</td><td>Bir köşeden karşı köşeye sürükle ya da iki köşeye tıkla</td></tr>
+      <tr><td><b>C</b> Daire</td><td>Merkezden sürükle ya da merkeze ve çembere tıkla (120 kenarlı çokgen)</td></tr>
+      <tr><td><b>H</b> Boşluk</td><td>Dış çevrenin içine çokgen çiz; içinde kalan donatı silinir</td></tr>
+      <tr><td><b>B</b> Donatı</td><td>Tıklanan noktaya donatı koy</td></tr>
+      <tr><td><b>L</b> Donatı dizisi</td><td>İki noktaya tıkla: Donatı kartındaki aralığa göre eşit dağıtılmış dizi</td></tr>
+      <tr><td>Koordinat yazma</td><td>Çizim araçlarında sayı yazmaya başlayın: <code>300 450</code> mutlak,
+        <code>@0 200</code> son noktaya göre; dairede merkezden sonra tek sayı yarıçaptır (<code>250,5</code>);
+        <code>k</code> çokgeni kapatır. Enter uygular, Esc vazgeçer.</td></tr>
+      <tr><td>Yapışma</td><td>Alt çubukta <b>Izgara</b> (aralık seçilir) ve <b>Köşe</b>; Shift basılıyken köşeye
+        yapışmaz, son noktaya göre yatay/dikey kilitlenir</td></tr>
+      <tr><td>Görünüm</td><td>Tekerlek: yakınlaştır · orta tuş ya da Boşluk + sürükle: kaydır · F: sığdır ·
+        <b>Sonuç</b>: basınç alanı · <b>#</b>: çubuk numaraları</td></tr>
+      <tr><td>Öteki</td><td>A: çevreye otomatik donatı · T: şablon · Esc: taslağı/seçimi bırak ·
+        Ctrl/⌘+Z geri al, Ctrl/⌘+Shift+Z yinele</td></tr>
+    </table>
+    <p><b>İşaret kuralı:</b> Nd &gt; 0 basınçtır. Mxd &gt; 0 alt (−y), Myd &gt; 0 sağ (+x) lifleri bastırır.</p>
+    <p class="faint">Proje bu tarayıcıda otomatik saklanır; başka bir bilgisayara taşımak için <b>Kaydet</b> ile indirin. Saklanamazsa başlıkta kırmızı "Yerel kayıt yapılamıyor" görünür.</p>
+    <p id="backup-row" class="faint" hidden>Okunamayan yerel kayıt yedeği: <span id="backup-count">0</span> ·
+      <button type="button" id="btn-backups">Yedekleri indir</button></p>
+    <div class="row2 end"><button class="primary">Tamam</button></div>
+  </form>
+</dialog>
+
+<script src="app.js"></script>
+</body>
+</html>
